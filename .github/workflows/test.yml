@@ -1,0 +1,28 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install ShellCheck
+        run: brew install shellcheck
+
+      - name: Check shell scripts
+        run: |
+          /bin/bash -n skills/consensus/scripts/consensus.sh
+          /bin/bash -n skills/consensus/tests/test.sh
+          shellcheck skills/consensus/scripts/consensus.sh skills/consensus/tests/test.sh
+
+      - name: Run tests
+        run: /bin/bash skills/consensus/tests/test.sh

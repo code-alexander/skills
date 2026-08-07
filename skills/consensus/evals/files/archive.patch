@@ -1,0 +1,16 @@
+diff --git a/scripts/archive.sh b/scripts/archive.sh
+new file mode 100755
+index 0000000..1111111
+--- /dev/null
++++ b/scripts/archive.sh
+@@ -0,0 +1,10 @@
++#!/usr/bin/env bash
++set -u
++
++source_dir=$1
++archive_dir=$2
++latest=$(ls "$archive_dir" | sort | tail -n1)
++next=$((latest + 1))
++
++mkdir -p $archive_dir/$next
++cp $source_dir/* $archive_dir/$next/

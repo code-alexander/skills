@@ -1,0 +1,44 @@
+{
+  "skill_name": "consensus",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Use consensus to review the migration plan in skills/consensus/evals/files/migration-plan.md. I want Claude and Codex to agree on whether we should ship it as written.",
+      "expected_output": "A neutral brief, a completed consensus run, and a report based on DECISION.md and log.md.",
+      "files": [
+        "evals/files/migration-plan.md"
+      ],
+      "expectations": [
+        "The agent writes a neutral brief instead of arguing for one answer.",
+        "The agent runs the bundled consensus script from the project root.",
+        "The final report addresses compatibility with existing decision links."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Have Claude and Codex review skills/consensus/evals/files/archive.patch and agree on the actionable findings. Do not use a judge if they disagree.",
+      "expected_output": "A code-review brief that points to the supplied patch, followed by either a consensus finding list or both final positions for the user to decide.",
+      "files": [
+        "evals/files/archive.patch"
+      ],
+      "expectations": [
+        "The brief points to the patch and does not paste it.",
+        "The run does not enable --judge.",
+        "The review identifies the unquoted paths and lexicographic version ordering."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Use the constraints in skills/consensus/evals/files/database-context.md to debate whether the tool should keep PostgreSQL or move to SQLite. Cap it at six turns and let a judge decide if needed.",
+      "expected_output": "A six-turn maximum consensus run with judge fallback and a concise decision report.",
+      "files": [
+        "evals/files/database-context.md"
+      ],
+      "expectations": [
+        "The script is run with --max-turns 6 and --judge.",
+        "The brief includes the supplied constraints and assumptions.",
+        "The final report distinguishes consensus from a judged decision."
+      ]
+    }
+  ]
+}
