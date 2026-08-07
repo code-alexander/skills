@@ -1,0 +1,8 @@
+REMOVE|This method gets a value from the cache
+REMOVE|increment the tick counter
+REMOVE|look up the entry and refresh its timestamp
+REMOVE|Moved here from cache_utils.rs
+REMOVE|As discussed in review
+REMOVE|robust and scalable
+REMOVE|println!
+KEEP|capacity + 1

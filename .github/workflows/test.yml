@@ -22,7 +22,12 @@ jobs:
         run: |
           /bin/bash -n skills/consensus/scripts/consensus.sh
           /bin/bash -n skills/consensus/tests/test.sh
-          shellcheck skills/consensus/scripts/consensus.sh skills/consensus/tests/test.sh
+          /bin/bash -n skills/decomment/evals/run.sh
+          /bin/bash -n skills/decomment/evals/score.sh
+          /bin/bash -n skills/decomment/tests/test.sh
+          shellcheck skills/consensus/scripts/consensus.sh skills/consensus/tests/test.sh skills/decomment/evals/run.sh skills/decomment/evals/score.sh skills/decomment/tests/test.sh
 
       - name: Run tests
-        run: /bin/bash skills/consensus/tests/test.sh
+        run: |
+          /bin/bash skills/consensus/tests/test.sh
+          /bin/bash skills/decomment/tests/test.sh

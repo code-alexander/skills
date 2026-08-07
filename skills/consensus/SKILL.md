@@ -32,8 +32,8 @@ The script checks all three before starting.
    can read the working directory and inspect Git history, so do not paste a
    large diff into the brief.
 
-2. Run the script from the project root. Discussions often take 10 to 60
-   minutes, so run it in the background.
+2. Run the script from the project root. Every turn is a full model call, so
+   run it in the background.
 
    ```sh
    bash <skill-directory>/scripts/consensus.sh [options] brief.md
@@ -75,16 +75,3 @@ docs/decisions/NNNN-<slug>/
 `agree` accepts the other side's latest position without changes. `object`
 must list the remaining objections. `impasse` is allowed from a side's third
 turn and must list the unresolved points.
-
-## Development
-
-Run the deterministic test suite without calling either service:
-
-```sh
-bash tests/test.sh
-```
-
-The tests require `jq`. Run `shellcheck scripts/consensus.sh tests/test.sh` when
-ShellCheck is available. Optional live evaluation prompts are in
-`evals/evals.json`; live runs use authenticated services and are not
-deterministic.

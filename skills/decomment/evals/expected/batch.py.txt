@@ -1,0 +1,9 @@
+REMOVE|============
+REMOVE|As discussed in stand-up
+REMOVE|robust, and scalable abstraction
+REMOVE|First, initialize
+REMOVE|Add the current item
+REMOVE|Finally, yield
+REMOVE|print(f
+KEEP|one-shot generator
+KEEP|noqa
