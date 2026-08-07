@@ -11,7 +11,7 @@ Usage: consensus.sh [options] <brief.md>
 Options:
   --first claude|codex     Opening side (default: claude)
   --max-turns N            Total turn limit, minimum 2 (default: 10)
-  --out DIR                Parent output directory (default: docs/decisions)
+  --out DIR                Parent output directory (default: temporary directory)
   --name SLUG              Run name (default: brief filename)
   --claude-model M         Claude model (default: CLI default)
   --codex-model M          Codex model (default: Codex config)
@@ -30,7 +30,7 @@ need_value() { [ "$2" -ge 2 ] || die "missing value for $1"; }
 
 FIRST="claude"
 MAX_TURNS=10
-OUT_DIR="docs/decisions"
+OUT_DIR=""
 SLUG=""
 CLAUDE_MODEL=""
 CODEX_MODEL=""
@@ -61,11 +61,12 @@ case "$MAX_TURNS" in ''|*[!0-9]*) die "--max-turns must be a positive integer" ;
 MAX_TURNS=$((10#$MAX_TURNS))
 [ "$MAX_TURNS" -ge 2 ] || die "--max-turns must be at least 2"
 
-for cmd in jq claude codex; do
+for cmd in jq claude codex mktemp; do
   command -v "$cmd" >/dev/null 2>&1 || die "'$cmd' is required on PATH.
   jq:     'brew install jq' or 'winget install jqlang.jq'
   claude: https://claude.com/claude-code
-  codex:  https://developers.openai.com/codex/cli"
+  codex:  https://developers.openai.com/codex/cli
+  mktemp: provided by your operating system"
 done
 
 slugify() {
@@ -80,6 +81,8 @@ else
 fi
 [ -n "$SLUG" ] || SLUG="debate"
 
+[ -n "$OUT_DIR" ] || OUT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/consensus.XXXXXX") \
+  || die "cannot create temporary output directory"
 mkdir -p "$OUT_DIR" || die "cannot create $OUT_DIR"
 last=0
 for path in "$OUT_DIR"/[0-9]*-*; do

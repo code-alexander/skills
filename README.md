@@ -17,8 +17,9 @@ You can also copy a folder from `skills/` into `.claude/skills/`,
 
 | Skill | What it does |
 |---|---|
-| [`consensus`](skills/consensus/SKILL.md) | Runs a discussion between Claude and Codex, then writes the decision and log. |
-| [`decomment`](skills/decomment/SKILL.md) | Removes unnecessary comments without changing the code. |
+| [`consensus`](skills/consensus/SKILL.md) | Run a structured discussion between the Claude and Codex CLIs until they agree on a design, plan, decision, or code review. Use when the user asks for another model's opinion, says "debate this," wants Claude and Codex to agree, or requests a consensus review. |
+| [`decomment`](skills/decomment/SKILL.md) | Use when asked to decomment, strip comments, or clean up comments in a diff, file, or commit range. |
+| [`hindsight`](skills/hindsight/SKILL.md) | Reassess an implementation in light of what was learned during the work. Use when assumptions prove wrong or when asked whether we would still choose the current approach. |
 
 ### consensus
 

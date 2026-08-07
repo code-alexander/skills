@@ -14,8 +14,9 @@ Decision Record (ADR) plus a deliberation log.
 - Authenticated `claude` CLI
 - Authenticated `codex` CLI
 - `jq`
+- `mktemp`
 
-The script checks all three before starting.
+The script checks all four before starting.
 
 ## Run a discussion
 
@@ -43,12 +44,15 @@ The script checks all three before starting.
    |---|---|---|
    | `--first claude\|codex` | `claude` | Opens the discussion |
    | `--max-turns N` | `10` | Total turn limit, minimum 2 |
-   | `--out DIR` | `docs/decisions` | Parent output directory |
+   | `--out DIR` | Temporary directory | Parent output directory |
    | `--name SLUG` | Brief filename | Run name |
    | `--claude-model M` | CLI default | Claude model |
    | `--codex-model M` | Codex config | Codex model |
    | `--judge` | Off | Ask a fresh Claude session to decide an unresolved run |
    | `--judge-model M` | CLI default | Claude judge model |
+
+   Set `--out` to the requested path, an established project location, or a
+   temporary directory, in that order.
 
    Leave model flags unset unless the user requests specific models.
 
@@ -62,7 +66,7 @@ The script checks all three before starting.
 ## Output
 
 ```text
-docs/decisions/NNNN-<slug>/
+<output-dir>/NNNN-<slug>/
   DECISION.md
   log.md
   brief.md

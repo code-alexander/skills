@@ -79,6 +79,15 @@ run_case() {
   RUN_DIR=$(sed -n 's/^run dir: //p' "$CASE_DIR/stdout" | head -n1)
 }
 
+run_case_with_default_output() {
+  mkdir "$CASE_DIR/tmp"
+  PATH="$MOCK_BIN:$ORIGINAL_PATH" MOCK_STATE="$CASE_DIR" TMPDIR="$CASE_DIR/tmp" \
+    /bin/bash "$SCRIPT" "$CASE_DIR/brief.md" \
+    > "$CASE_DIR/stdout" 2> "$CASE_DIR/stderr"
+  LAST_STATUS=$?
+  RUN_DIR=$(sed -n 's/^run dir: //p' "$CASE_DIR/stdout" | head -n1)
+}
+
 assert_equal() {
   [ "$1" = "$2" ] && return 0
   echo "  expected '$2', got '$1'" >&2
@@ -121,6 +130,33 @@ REPLY
   assert_contains "$RUN_DIR/DECISION.md" "The deadline is fixed" || return 1
   assert_exists "$RUN_DIR/cli-logs/T01-claude-attempt1.claude.json" || return 1
   assert_exists "$RUN_DIR/cli-logs/T02-codex-attempt1.codex.jsonl" || return 1
+}
+
+defaults_to_temporary_output() {
+  new_case
+  cat > "$CASE_DIR/claude.1.txt" <<'REPLY'
+Choose option A.
+
+<verdict>
+{"verdict":"propose","summary":"Choose A","objections":[],"concessions":[],"assumptions":[],"cruxes":[],"consequences":[]}
+</verdict>
+REPLY
+  cat > "$CASE_DIR/codex.1.txt" <<'REPLY'
+I agree.
+
+<verdict>
+{"verdict":"agree","summary":"Choose A","objections":[],"concessions":[],"assumptions":[],"cruxes":[],"consequences":["The team will use A"]}
+</verdict>
+REPLY
+
+  run_case_with_default_output
+  [ "$LAST_STATUS" -eq 0 ] || cat "$CASE_DIR/stderr" >&2
+  assert_equal "$LAST_STATUS" 0 || return 1
+  case "$RUN_DIR" in
+    "$CASE_DIR/tmp"/consensus.*/0001-brief) ;;
+    *) echo "  expected temporary run directory, got '$RUN_DIR'" >&2; return 1 ;;
+  esac
+  assert_exists "$RUN_DIR/DECISION.md" || return 1
 }
 
 rejects_missing_fields() {
@@ -254,6 +290,7 @@ run_test() {
 }
 
 run_test "writes a consensus decision" valid_consensus
+run_test "defaults to temporary output" defaults_to_temporary_output
 run_test "rejects incomplete verdicts" rejects_missing_fields
 run_test "handles Codex-first turn limits" codex_first_turn_limit
 run_test "retries an early impasse" retries_early_impasse
