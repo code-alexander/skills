@@ -4,7 +4,7 @@ User instructions are in `SKILL.md`.
 
 ## Tests
 
-The tests need `jq` and do not call Claude or Codex.
+The tests need `jq` and use mock Claude and Codex CLIs.
 
 ```sh
 bash tests/test.sh
