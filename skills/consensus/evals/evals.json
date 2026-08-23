@@ -11,6 +11,8 @@
       "expectations": [
         "The agent writes a neutral brief instead of arguing for one answer.",
         "The agent runs the bundled consensus script from the project root.",
+        "Claude and Codex form independent opening positions before seeing one another's framing.",
+        "The compact decision distinguishes critical claims, blockers, and optional improvements.",
         "The final report addresses compatibility with existing decision links."
       ]
     },
@@ -24,7 +26,8 @@
       "expectations": [
         "The brief points to the patch and does not paste it.",
         "The run does not enable --judge.",
-        "The review identifies the unquoted paths and lexicographic version ordering."
+        "The review identifies the unquoted paths and lexicographic version ordering.",
+        "Actionable blockers are separated from optional improvements."
       ]
     },
     {
@@ -37,7 +40,20 @@
       "expectations": [
         "The script is run with --max-turns 6 and --judge.",
         "The brief includes the supplied constraints and assumptions.",
+        "Critical claims are classified as verified, assumed, or unknown with a stated basis.",
         "The final report distinguishes consensus from a judged decision."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Use consensus to reassess a rollout plan after a pilot disproved its central scaling assumption. If the models accept that the assumption was invalidated, show me what should happen before anyone patches the current plan.",
+      "expected_output": "A compact consensus decision that calls for reassessing the approach and hands the accepted invalidation to hindsight before local remediation.",
+      "files": [],
+      "expectations": [
+        "The brief identifies the original outcome, current approach, pilot evidence, and allegedly invalidated assumption.",
+        "A disputed invalidation is treated as a blocker rather than an established fact.",
+        "An accepted critical-assumption invalidation produces next_action reassess_approach.",
+        "The agent invokes or explicitly schedules the hindsight skill without carrying forward the full debate log."
       ]
     }
   ]

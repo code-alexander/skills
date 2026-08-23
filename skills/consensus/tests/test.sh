@@ -109,27 +109,42 @@ assert_exists() {
 valid_consensus() {
   new_case
   cat > "$CASE_DIR/claude.1.txt" <<'REPLY'
-Choose option A.
+CONFIDENTIAL-FRAME-A. Choose option A.
 
 <verdict>
-{"verdict":"propose","summary":"Choose A","objections":[],"concessions":[],"assumptions":["The budget is fixed"],"cruxes":[],"consequences":[]}
+{"verdict":"propose","summary":"Choose A","next_action":"proceed","critical_claims":[{"claim":"The budget is fixed","status":"assumption","basis":"The brief states a fixed budget","if_false":"Option B may be preferable"}],"blockers":[],"optional_improvements":["Document the budget"],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["The team will use A"]}
 </verdict>
 REPLY
   cat > "$CASE_DIR/codex.1.txt" <<'REPLY'
-I agree.
+Independently, choose option A.
 
 <verdict>
-{"verdict":"agree","summary":"Choose A","objections":[],"concessions":["A meets the limit"],"assumptions":["The deadline is fixed"],"cruxes":[],"consequences":["The team will use A"]}
+{"verdict":"propose","summary":"Choose A","next_action":"proceed","critical_claims":[{"claim":"The budget is fixed","status":"assumption","basis":"The brief states a fixed budget","if_false":"Option B may be preferable"}],"blockers":[],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["The team will use A"]}
+</verdict>
+REPLY
+  cat > "$CASE_DIR/claude.2.txt" <<'REPLY'
+I accept the other position.
+
+<verdict>
+{"verdict":"agree","summary":"Choose A","next_action":"proceed","critical_claims":[{"claim":"The budget is fixed","status":"assumption","basis":"The brief states a fixed budget","if_false":"Option B may be preferable"}],"blockers":[],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":["The independent positions match"],"cruxes":[],"consequences":["The team will use A"]}
 </verdict>
 REPLY
 
   run_case
   assert_equal "$LAST_STATUS" 0 || return 1
-  assert_contains "$RUN_DIR/DECISION.md" "Choose option A." || return 1
+  assert_contains "$RUN_DIR/DECISION.md" "| Decision | Choose A |" || return 1
   assert_contains "$RUN_DIR/DECISION.md" "The budget is fixed" || return 1
-  assert_contains "$RUN_DIR/DECISION.md" "The deadline is fixed" || return 1
+  if grep -Fq "CONFIDENTIAL-FRAME-A" "$RUN_DIR/cli-logs/T02-codex.prompt.md"; then
+    echo "  second opening was anchored by the first" >&2
+    return 1
+  fi
+  if grep -Fq "CONFIDENTIAL-FRAME-A" "$RUN_DIR/DECISION.md"; then
+    echo "  decision copied the deliberation body" >&2
+    return 1
+  fi
   assert_exists "$RUN_DIR/cli-logs/T01-claude-attempt1.claude.json" || return 1
   assert_exists "$RUN_DIR/cli-logs/T02-codex-attempt1.codex.jsonl" || return 1
+  assert_exists "$RUN_DIR/cli-logs/T03-claude-attempt1.claude.json" || return 1
 }
 
 defaults_to_temporary_output() {
@@ -138,14 +153,21 @@ defaults_to_temporary_output() {
 Choose option A.
 
 <verdict>
-{"verdict":"propose","summary":"Choose A","objections":[],"concessions":[],"assumptions":[],"cruxes":[],"consequences":[]}
+{"verdict":"propose","summary":"Choose A","next_action":"proceed","critical_claims":[],"blockers":[],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["Use A"]}
 </verdict>
 REPLY
   cat > "$CASE_DIR/codex.1.txt" <<'REPLY'
+Choose A independently.
+
+<verdict>
+{"verdict":"propose","summary":"Choose A","next_action":"proceed","critical_claims":[],"blockers":[],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["Use A"]}
+</verdict>
+REPLY
+  cat > "$CASE_DIR/claude.2.txt" <<'REPLY'
 I agree.
 
 <verdict>
-{"verdict":"agree","summary":"Choose A","objections":[],"concessions":[],"assumptions":[],"cruxes":[],"consequences":["The team will use A"]}
+{"verdict":"agree","summary":"Choose A","next_action":"proceed","critical_claims":[],"blockers":[],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["The team will use A"]}
 </verdict>
 REPLY
 
@@ -182,22 +204,21 @@ codex_first_turn_limit() {
 Codex proposes option B.
 
 <verdict>
-{"verdict":"propose","summary":"Choose B","objections":[],"concessions":[],"assumptions":[],"cruxes":[],"consequences":[]}
+{"verdict":"propose","summary":"Choose B","next_action":"proceed","critical_claims":[],"blockers":[],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["Use B"]}
 </verdict>
 REPLY
   cat > "$CASE_DIR/claude.1.txt" <<'REPLY'
-Claude rejects option B.
+Claude independently proposes option A.
 
 <verdict>
-{"verdict":"object","summary":"Choose A","objections":["B exceeds the budget"],"concessions":[],"assumptions":["The budget is fixed"],"cruxes":[],"consequences":[]}
+{"verdict":"propose","summary":"Choose A","next_action":"targeted_revision","critical_claims":[{"claim":"The budget is fixed","status":"assumption","basis":"The brief","if_false":"B may win"}],"blockers":["B exceeds the budget"],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["Rework B"]}
 </verdict>
 REPLY
 
   run_case --first codex --max-turns 2
   assert_equal "$LAST_STATUS" 2 || return 1
-  assert_contains "$RUN_DIR/DECISION.md" "Claude rejects option B." || return 1
-  assert_contains "$RUN_DIR/DECISION.md" "Codex proposes option B." || return 1
-  assert_contains "$RUN_DIR/DECISION.md" "The budget is fixed" || return 1
+  assert_contains "$RUN_DIR/DECISION.md" "| Claude | Choose A |" || return 1
+  assert_contains "$RUN_DIR/DECISION.md" "| Codex | Choose B |" || return 1
 }
 
 retries_early_impasse() {
@@ -206,35 +227,35 @@ retries_early_impasse() {
 Choose option A.
 
 <verdict>
-{"verdict":"propose","summary":"Choose A","objections":[],"concessions":[],"assumptions":[],"cruxes":[],"consequences":[]}
+{"verdict":"propose","summary":"Choose A","next_action":"proceed","critical_claims":[],"blockers":[],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["Use A"]}
 </verdict>
 REPLY
   cat > "$CASE_DIR/codex.1.txt" <<'REPLY'
 Choose option B.
 
 <verdict>
-{"verdict":"object","summary":"Choose B","objections":["A is slower"],"concessions":[],"assumptions":[],"cruxes":[],"consequences":[]}
+{"verdict":"propose","summary":"Choose B","next_action":"targeted_revision","critical_claims":[],"blockers":["A is slower"],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["Revise A"]}
 </verdict>
 REPLY
   cat > "$CASE_DIR/claude.2.txt" <<'REPLY'
 We are stuck.
 
 <verdict>
-{"verdict":"impasse","summary":"No agreement","objections":["B costs more"],"concessions":[],"assumptions":[],"cruxes":["Speed versus cost"],"consequences":[]}
+{"verdict":"impasse","summary":"No agreement","next_action":"undecided","critical_claims":[],"blockers":["B costs more"],"optional_improvements":[],"invalidated_assumptions":[],"objections":["B costs more"],"concessions":[],"cruxes":["Speed versus cost"],"consequences":[]}
 </verdict>
 REPLY
   cat > "$CASE_DIR/claude.3.txt" <<'REPLY'
 Choose option A.
 
 <verdict>
-{"verdict":"object","summary":"Choose A","objections":["B costs more"],"concessions":[],"assumptions":[],"cruxes":[],"consequences":[]}
+{"verdict":"object","summary":"Choose A","next_action":"targeted_revision","critical_claims":[],"blockers":["B costs more"],"optional_improvements":[],"invalidated_assumptions":[],"objections":["B costs more"],"concessions":[],"cruxes":[],"consequences":["Revise B"]}
 </verdict>
 REPLY
   cat > "$CASE_DIR/codex.2.txt" <<'REPLY'
 I agree.
 
 <verdict>
-{"verdict":"agree","summary":"Choose A","objections":[],"concessions":["Cost matters more"],"assumptions":[],"cruxes":[],"consequences":["The team will use A"]}
+{"verdict":"agree","summary":"Choose A","next_action":"targeted_revision","critical_claims":[],"blockers":["B costs more"],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":["Cost matters more"],"cruxes":[],"consequences":["The team will use A"]}
 </verdict>
 REPLY
 
@@ -251,21 +272,21 @@ judge_decides_turn_limit() {
 Choose option A.
 
 <verdict>
-{"verdict":"propose","summary":"Choose A","objections":[],"concessions":[],"assumptions":["Cost matters most"],"cruxes":[],"consequences":[]}
+{"verdict":"propose","summary":"Choose A","next_action":"proceed","critical_claims":[{"claim":"Cost matters most","status":"assumption","basis":"Stakeholder preference","if_false":"B may win"}],"blockers":[],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["Use A"]}
 </verdict>
 REPLY
   cat > "$CASE_DIR/codex.1.txt" <<'REPLY'
 Choose option B.
 
 <verdict>
-{"verdict":"object","summary":"Choose B","objections":["A is slower"],"concessions":[],"assumptions":["Speed matters most"],"cruxes":[],"consequences":[]}
+{"verdict":"propose","summary":"Choose B","next_action":"proceed","critical_claims":[{"claim":"Speed matters most","status":"assumption","basis":"Stakeholder preference","if_false":"A may win"}],"blockers":[],"optional_improvements":[],"invalidated_assumptions":[],"objections":[],"concessions":[],"cruxes":[],"consequences":["Use B"]}
 </verdict>
 REPLY
   cat > "$CASE_DIR/claude.2.txt" <<'REPLY'
 Choose A because the budget is a hard constraint.
 
 <verdict>
-{"ruling":"A","decision_markdown":"Choose option A.","rationale":"A meets the fixed budget."}
+{"ruling":"A","summary":"Choose option A","next_action":"proceed","critical_claims":[{"claim":"The budget is fixed","status":"verified","basis":"The supplied brief","if_false":"B may be preferable"}],"blockers":[],"optional_improvements":["Measure speed after adoption"],"invalidated_assumptions":[],"consequences":["Use A"],"rationale":"A meets the fixed budget."}
 </verdict>
 REPLY
 
@@ -273,8 +294,37 @@ REPLY
   assert_equal "$LAST_STATUS" 0 || return 1
   assert_contains "$RUN_DIR/DECISION.md" "ruling: A" || return 1
   assert_contains "$RUN_DIR/DECISION.md" "A meets the fixed budget." || return 1
-  assert_contains "$RUN_DIR/DECISION.md" "Cost matters most" || return 1
-  assert_contains "$RUN_DIR/DECISION.md" "Speed matters most" || return 1
+  assert_contains "$RUN_DIR/DECISION.md" "| Decision | Choose option A |" || return 1
+}
+
+hindsight_is_required_for_invalidated_assumptions() {
+  new_case
+  cat > "$CASE_DIR/claude.1.txt" <<'REPLY'
+Reassess the approach.
+
+<verdict>
+{"verdict":"propose","summary":"Reassess before remediation","next_action":"reassess_approach","critical_claims":[{"claim":"The current approach scales","status":"verified","basis":"The supplied measurement falsifies it","if_false":"The approach should be reconsidered"}],"blockers":["The scaling premise failed"],"optional_improvements":[],"invalidated_assumptions":["The current approach scales"],"objections":[],"concessions":[],"cruxes":[],"consequences":["Pause remediation"]}
+</verdict>
+REPLY
+  cat > "$CASE_DIR/codex.1.txt" <<'REPLY'
+Independently, reassess the approach.
+
+<verdict>
+{"verdict":"propose","summary":"Reassess before remediation","next_action":"reassess_approach","critical_claims":[{"claim":"The current approach scales","status":"verified","basis":"The supplied measurement falsifies it","if_false":"The approach should be reconsidered"}],"blockers":["The scaling premise failed"],"optional_improvements":[],"invalidated_assumptions":["The current approach scales"],"objections":[],"concessions":[],"cruxes":[],"consequences":["Pause remediation"]}
+</verdict>
+REPLY
+  cat > "$CASE_DIR/claude.2.txt" <<'REPLY'
+I agree.
+
+<verdict>
+{"verdict":"agree","summary":"Reassess before remediation","next_action":"reassess_approach","critical_claims":[{"claim":"The current approach scales","status":"verified","basis":"The supplied measurement falsifies it","if_false":"The approach should be reconsidered"}],"blockers":["The scaling premise failed"],"optional_improvements":[],"invalidated_assumptions":["The current approach scales"],"objections":[],"concessions":[],"cruxes":[],"consequences":["Invoke hindsight"]}
+</verdict>
+REPLY
+
+  run_case
+  assert_equal "$LAST_STATUS" 0 || return 1
+  assert_contains "$RUN_DIR/DECISION.md" "| Hindsight | required before remediation |" || return 1
+  assert_contains "$RUN_DIR/DECISION.md" "The current approach scales" || return 1
 }
 
 run_test() {
@@ -295,6 +345,7 @@ run_test "rejects incomplete verdicts" rejects_missing_fields
 run_test "handles Codex-first turn limits" codex_first_turn_limit
 run_test "retries an early impasse" retries_early_impasse
 run_test "writes a judged decision" judge_decides_turn_limit
+run_test "marks invalidated assumptions for hindsight" hindsight_is_required_for_invalidated_assumptions
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

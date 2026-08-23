@@ -9,8 +9,9 @@ usage() {
 Usage: consensus.sh [options] <brief.md>
 
 Options:
-  --first claude|codex     Opening side (default: claude)
-  --max-turns N            Total turn limit, minimum 2 (default: 10)
+  --first claude|codex     First independent opener and first rebuttal (default: claude)
+  --max-turns N            Total turn limit including two independent openings,
+                           minimum 2 (default: 10)
   --out DIR                Parent output directory (default: temporary directory)
   --name SLUG              Run name (default: brief filename)
   --claude-model M         Claude model (default: CLI default)
@@ -190,40 +191,65 @@ split_reply() {
 }
 
 validate_verdict() {
-  local verdict
+  local verdict next_action
   jq -e 'type == "object"
          and (.verdict | type == "string")
          and (.summary | type == "string" and length > 0)
-         and ([.objections, .concessions, .assumptions, .cruxes, .consequences]
+         and (.next_action | type == "string")
+         and (.critical_claims | type == "array" and all(.[];
+              type == "object"
+              and (.claim | type == "string" and length > 0)
+              and (.status == "verified" or .status == "assumption" or .status == "unknown")
+              and (.basis | type == "string" and length > 0)
+              and (.if_false | type == "string" and length > 0)))
+         and ([.blockers, .optional_improvements, .invalidated_assumptions,
+               .objections, .concessions, .cruxes, .consequences]
               | all(type == "array" and all(.[]; type == "string" and length > 0)))' \
      "$1" >/dev/null 2>&1 \
     || { echo "verdict fields are missing, empty, or mistyped"; return 0; }
 
   verdict=$(jq -r '.verdict' "$1")
+  next_action=$(jq -r '.next_action' "$1")
+  case "$next_action" in
+    proceed|targeted_revision|reassess_approach|undecided) ;;
+    *) echo 'missing or invalid next_action value' ;;
+  esac
+  if [ "$(jq -r '.invalidated_assumptions | length' "$1")" -gt 0 ] \
+     && [ "$next_action" != "reassess_approach" ]; then
+    echo 'accepted invalidated assumptions require next_action "reassess_approach"'
+  fi
+  if [ "$next_action" = "proceed" ] \
+     && [ "$(jq -r '.blockers | length' "$1")" -gt 0 ]; then
+    echo 'next_action "proceed" requires an empty blockers array'
+  fi
   case "$verdict" in
     propose)
-      [ "$2" -eq 1 ] || echo '"propose" is only valid for the opening turn' ;;
+      [ "$3" -eq 1 ] || echo '"propose" is only valid for a participant opening' ;;
     object)
-      if [ "$2" -le 1 ]; then
-        echo 'the opening turn must use verdict "propose"'
+      if [ "$3" -le 1 ]; then
+        echo 'a participant opening must use verdict "propose"'
       elif [ "$(jq -r '.objections | length' "$1")" -eq 0 ]; then
         echo '"object" requires at least one objection'
       fi ;;
     agree)
-      if [ "$2" -le 1 ]; then
-        echo 'the opening turn must use verdict "propose"'
+      if [ "$3" -le 1 ]; then
+        echo 'a participant opening must use verdict "propose"'
       elif [ "$(jq -r '.objections | length' "$1")" -ne 0 ]; then
         echo '"agree" requires an empty objections array'
       elif [ "$(jq -r '.consequences | length' "$1")" -eq 0 ]; then
         echo '"agree" requires at least one consequence'
+      elif [ "$next_action" = "undecided" ]; then
+        echo '"agree" requires a decided next_action'
       fi ;;
     impasse)
-      if [ "$2" -le 1 ]; then
-        echo 'the opening turn must use verdict "propose"'
+      if [ "$3" -le 1 ]; then
+        echo 'a participant opening must use verdict "propose"'
       elif [ "$3" -lt 3 ]; then
         echo "\"impasse\" is not allowed before the side's third turn"
       elif [ "$(jq -r '.cruxes | length' "$1")" -eq 0 ]; then
         echo '"impasse" requires at least one crux'
+      elif [ "$next_action" != "undecided" ]; then
+        echo '"impasse" requires next_action "undecided"'
       fi ;;
     *)
       echo 'missing or invalid verdict value' ;;
@@ -234,23 +260,54 @@ append_log() {
   {
     printf '\n## Turn %s: %s (%s)\n\n' "$1" "$2" "$(jq -r '.verdict' "$3")"
     jq -r '"**Summary:** " + .summary' "$3"
+    jq -r '"\n**Next action:** `" + .next_action + "`"' "$3"
     jq -r 'def section(name; items):
              if (items | length) > 0 then
                "\n**" + name + ":**\n" + (items | map("- " + .) | join("\n"))
              else empty end;
+           if (.critical_claims | length) > 0 then
+             "\n**Critical claims:**\n" +
+             (.critical_claims | map("- [" + .status + "] " + .claim + " — " + .basis +
+                                     " (if false: " + .if_false + ")") | join("\n"))
+           else empty end,
+           section("Blockers"; .blockers),
+           section("Optional improvements"; .optional_improvements),
+           section("Invalidated assumptions"; .invalidated_assumptions),
            section("Objections"; .objections),
            section("Concessions"; .concessions),
-           section("Assumptions"; .assumptions),
            section("Cruxes"; .cruxes)' "$3"
   } >> "$RUN_DIR/log.md"
 }
 
-write_assumptions() {
-  printf '## Assumptions\n\n'
-  jq -rs '[.[].assumptions[]] | unique |
-          if length == 0 then "None stated."
-          else map("- " + .) | join("\n") end' "$@"
+write_list() {
+  local heading=$1
+  local expression=$2
+  local verdict_file=$3
+  printf '## %s\n\n' "$heading"
+  jq -r "${expression} | if length == 0 then \"None.\" else map(\"- \" + .) | join(\"\\n\") end" \
+    "$verdict_file"
   printf '\n\n'
+}
+
+write_claims() {
+  local verdict_file=$1
+  printf '## Critical claims and assumptions\n\n'
+  if [ "$(jq -r '.critical_claims | length' "$verdict_file")" -eq 0 ]; then
+    printf 'None identified.\n\n'
+    return
+  fi
+  printf '| Status | Claim or assumption | Basis | If false |\n'
+  printf '|---|---|---|---|\n'
+  jq -r '.critical_claims[] |
+         [.status, .claim, .basis, .if_false] |
+         map(gsub("\\|"; "\\\\|")) |
+         "| " + join(" | ") + " |"' "$verdict_file"
+  printf '\n'
+}
+
+hindsight_required() {
+  [ "$(jq -r '.next_action' "$1")" = "reassess_approach" ] \
+    || [ "$(jq -r '.invalidated_assumptions | length' "$1")" -gt 0 ]
 }
 
 printf '# Deliberation log: %s\n\nDate: %s | First: %s | Turn limit: %s\n' \
@@ -259,7 +316,6 @@ printf '# Deliberation log: %s\n\nDate: %s | First: %s | Turn limit: %s\n' \
 SIDE="$FIRST"
 [ "$FIRST" = "claude" ] && OTHER="codex" || OTHER="claude"
 PREV_REPLY=""
-PREV_POSITION=""
 PREV_VERDICT=""
 LAST_CLAUDE=""
 LAST_CLAUDE_VERDICT=""
@@ -267,8 +323,7 @@ LAST_CODEX=""
 LAST_CODEX_VERDICT=""
 OUTCOME="cap"
 FINAL_VERDICT=""
-FINAL_POSITION=""
-ACCEPTING_SIDE=""
+DECISION_VERDICT=""
 turn=1
 
 while [ "$turn" -le "$MAX_TURNS" ]; do
@@ -284,8 +339,8 @@ while [ "$turn" -le "$MAX_TURNS" ]; do
       cat "$RUN_DIR/brief.md"
       printf '\n---\n\n'
     fi
-    if [ "$turn" -eq 1 ]; then
-      printf 'Give a concrete opening position. Use verdict "propose".\n'
+    if [ "$side_turn" -eq 1 ]; then
+      printf 'Give your independent opening position. You have not seen the other participant. Use verdict "propose".\n'
     else
       printf 'The other participant replied:\n\n---\n\n'
       cat "$PREV_REPLY"
@@ -332,8 +387,7 @@ while [ "$turn" -le "$MAX_TURNS" ]; do
   if [ "$verdict" = "agree" ]; then
     OUTCOME="consensus"
     FINAL_VERDICT="$verdict_json"
-    FINAL_POSITION="$PREV_POSITION"
-    ACCEPTING_SIDE="$SIDE"
+    DECISION_VERDICT="$PREV_VERDICT"
     break
   fi
   if [ "$verdict" = "impasse" ]; then
@@ -343,7 +397,6 @@ while [ "$turn" -le "$MAX_TURNS" ]; do
   fi
 
   PREV_REPLY="$reply"
-  PREV_POSITION="$body"
   PREV_VERDICT="$verdict_json"
   previous_side="$SIDE"
   SIDE="$OTHER"
@@ -360,23 +413,38 @@ write_header() {
   {
     printf '# %s: %s\n\n' "$next" "$SLUG"
     printf -- '- Status: %s\n- Date: %s\n- Participants: %s\n- Method: structured CLI discussion (consensus skill)\n\n' "$1" "$DATE" "$participants"
-    printf '## Context\n\n'
-    cat "$RUN_DIR/brief.md"
-    printf '\n'
+    printf -- '- Brief: brief.md\n- Diagnostic deliberation: log.md and turns/\n\n'
   } > "$RUN_DIR/DECISION.md" || die "cannot write DECISION.md"
+}
+
+write_decision_table() {
+  local verdict_file=$1
+  local hindsight="not required"
+  hindsight_required "$verdict_file" && hindsight="required before remediation"
+  printf '## Decision\n\n'
+  printf '| Field | Result |\n|---|---|\n'
+  jq -r --arg hindsight "$hindsight" '
+    def cell: gsub("\\|"; "\\\\|") | gsub("[\\r\\n]+"; " ");
+    "| Decision | " + (.summary | cell) + " |\n" +
+    "| Next action | `" + .next_action + "` |\n" +
+    "| Hindsight | " + $hindsight + " |"' "$verdict_file"
+  printf '\n\n'
 }
 
 case "$OUTCOME" in
   consensus)
     write_header "Accepted (consensus)"
     {
-      printf '## Decision\n\n'
-      cat "$FINAL_POSITION"
-      printf '\n'
-      write_assumptions "$PREV_VERDICT" "$FINAL_VERDICT"
-      printf '## Consequences stated by %s\n\n' "$ACCEPTING_SIDE"
-      jq -r '.consequences | map("- " + .) | join("\n")' "$FINAL_VERDICT"
-      printf '\n\n## Deliberation\n\nSee log.md and turns/ for the full record.\n'
+      write_decision_table "$DECISION_VERDICT"
+      write_claims "$DECISION_VERDICT"
+      write_list "Blockers" '.blockers' "$DECISION_VERDICT"
+      write_list "Optional improvements" '.optional_improvements' "$DECISION_VERDICT"
+      write_list "Invalidated assumptions" '.invalidated_assumptions' "$DECISION_VERDICT"
+      printf '## Consequences\n\n'
+      jq -rs '[.[].consequences[]] | unique |
+              if length == 0 then "None."
+              else map("- " + .) | join("\n") end' "$DECISION_VERDICT" "$FINAL_VERDICT"
+      printf '\n\n## Deliberation\n\nTemporary diagnostic record only; see log.md and turns/.\n'
     } >> "$RUN_DIR/DECISION.md" || die "cannot write DECISION.md"
     [ -s "$RUN_DIR/DECISION.md" ] || die "DECISION.md was not written"
     echo "consensus reached: $RUN_DIR/DECISION.md"
@@ -391,18 +459,21 @@ case "$OUTCOME" in
     fi
     write_header "$status; decision required"
     {
+      printf '## Decision\n\n'
+      printf '| Field | Result |\n|---|---|\n'
+      printf '| Decision | No agreement |\n| Next action | undecided |\n| Hindsight | not automatically triggered |\n\n'
       if [ -n "$FINAL_VERDICT" ] && [ "$OUTCOME" = "impasse" ]; then
         printf '## Unresolved points\n\n'
         jq -r '.cruxes | map("- " + .) | join("\n")' "$FINAL_VERDICT"
         printf '\n\n'
       fi
-      printf '## Position A\n\n'
-      [ -n "$LAST_CLAUDE" ] && cat "$LAST_CLAUDE"
-      printf '\n## Position B\n\n'
-      [ -n "$LAST_CODEX" ] && cat "$LAST_CODEX"
-      printf '\n'
-      write_assumptions "$LAST_CLAUDE_VERDICT" "$LAST_CODEX_VERDICT"
-      printf '## Deliberation\n\nSee log.md and turns/ for the full record.\n'
+      printf '## Final summaries\n\n'
+      printf '| Participant | Summary | Next action |\n|---|---|---|\n'
+      jq -r 'def cell: gsub("\\|"; "\\\\|") | gsub("[\\r\\n]+"; " ");
+             "| Claude | " + (.summary | cell) + " | `" + .next_action + "` |"' "$LAST_CLAUDE_VERDICT"
+      jq -r 'def cell: gsub("\\|"; "\\\\|") | gsub("[\\r\\n]+"; " ");
+             "| Codex | " + (.summary | cell) + " | `" + .next_action + "` |"' "$LAST_CODEX_VERDICT"
+      printf '\n## Deliberation\n\nTemporary diagnostic record only; see log.md and turns/.\n'
     } >> "$RUN_DIR/DECISION.md" || die "cannot write DECISION.md"
 
     if [ "$JUDGE" -ne 1 ]; then
@@ -415,7 +486,29 @@ case "$OUTCOME" in
     judge_json="$RUN_DIR/cli-logs/judge.json"
     {
       printf 'Decide an unresolved discussion between two anonymous participants.\n\n'
-      printf 'Explain the ruling, then end with this block and nothing after it:\n\n<verdict>\n{"ruling":"A | B | synthesis","decision_markdown":"full decision as Markdown","rationale":"reason"}\n</verdict>\n\nUse raw JSON without code fences.\n\n---\n\n# Brief\n\n'
+      printf 'Classify critical claims by evidence status, separate blockers from optional improvements, and choose a next action. If you accept that a critical assumption was invalidated, use reassess_approach. End with this block and nothing after it:\n\n'
+      cat <<'JUDGE_SCHEMA'
+<verdict>
+{
+  "ruling":"A | B | synthesis",
+  "summary":"concise decision",
+  "next_action":"proceed | targeted_revision | reassess_approach",
+  "critical_claims":[{"claim":"...","status":"verified | assumption | unknown","basis":"...","if_false":"..."}],
+  "blockers":[],
+  "optional_improvements":[],
+  "invalidated_assumptions":[],
+  "consequences":[],
+  "rationale":"reason"
+}
+</verdict>
+
+Use raw JSON without code fences.
+
+---
+
+# Brief
+
+JUDGE_SCHEMA
       cat "$RUN_DIR/brief.md"
       if [ -n "$FINAL_VERDICT" ] && [ "$OUTCOME" = "impasse" ]; then
         printf '\n# Unresolved points\n\n'
@@ -438,7 +531,18 @@ case "$OUTCOME" in
       jq -r '.result // empty' "$judge_json" > "$judge_reply"
       if split_reply "$judge_reply" "$RUN_DIR/cli-logs/judge.body.md" "$RUN_DIR/turns/judge.verdict.json" \
          && jq -e '(.ruling == "A" or .ruling == "B" or .ruling == "synthesis")
-                   and (.decision_markdown | type == "string" and length > 0)
+                   and (.summary | type == "string" and length > 0)
+                   and (.next_action == "proceed" or .next_action == "targeted_revision" or .next_action == "reassess_approach")
+                   and (.critical_claims | type == "array" and all(.[];
+                        type == "object"
+                        and (.claim | type == "string" and length > 0)
+                        and (.status == "verified" or .status == "assumption" or .status == "unknown")
+                        and (.basis | type == "string" and length > 0)
+                        and (.if_false | type == "string" and length > 0)))
+                   and ([.blockers, .optional_improvements, .invalidated_assumptions, .consequences]
+                        | all(type == "array" and all(.[]; type == "string" and length > 0)))
+                   and ((.invalidated_assumptions | length) == 0 or .next_action == "reassess_approach")
+                   and (.next_action != "proceed" or (.blockers | length) == 0)
                    and (.rationale | type == "string" and length > 0)' \
               "$RUN_DIR/turns/judge.verdict.json" >/dev/null 2>&1; then
         ok=1
@@ -455,13 +559,17 @@ case "$OUTCOME" in
     ruling=$(jq -r '.ruling' "$RUN_DIR/turns/judge.verdict.json")
     write_header "Accepted (judged after $status; ruling: $ruling)"
     {
-      printf '## Decision\n\n'
-      jq -r '.decision_markdown' "$RUN_DIR/turns/judge.verdict.json"
+      write_decision_table "$RUN_DIR/turns/judge.verdict.json"
+      write_claims "$RUN_DIR/turns/judge.verdict.json"
+      write_list "Blockers" '.blockers' "$RUN_DIR/turns/judge.verdict.json"
+      write_list "Optional improvements" '.optional_improvements' "$RUN_DIR/turns/judge.verdict.json"
+      write_list "Invalidated assumptions" '.invalidated_assumptions' "$RUN_DIR/turns/judge.verdict.json"
       printf '\n## Rationale\n\n'
       jq -r '.rationale' "$RUN_DIR/turns/judge.verdict.json"
-      printf '\n'
-      write_assumptions "$LAST_CLAUDE_VERDICT" "$LAST_CODEX_VERDICT"
-      printf '## Dissent\n\nBoth final positions remain in turns/ and log.md.\n'
+      printf '\n\n## Consequences\n\n'
+      jq -r '.consequences | if length == 0 then "None." else map("- " + .) | join("\n") end' \
+        "$RUN_DIR/turns/judge.verdict.json"
+      printf '\n\n## Dissent\n\nTemporary diagnostic record only; both final positions remain in turns/ and log.md.\n'
     } >> "$RUN_DIR/DECISION.md" || die "cannot write DECISION.md"
     [ -s "$RUN_DIR/DECISION.md" ] || die "DECISION.md was not written"
     echo "decision written: $RUN_DIR/DECISION.md"
